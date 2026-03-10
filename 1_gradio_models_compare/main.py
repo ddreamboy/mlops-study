@@ -3,6 +3,8 @@ import time
 import gradio as gr
 from transformers import pipeline
 
+COLS_PER_ROW = 2
+
 sentiment_model_names = [
     "seara/rubert-tiny2-russian-sentiment",
     "seara/rubert-base-cased-russian-sentiment",
@@ -22,27 +24,18 @@ def predict(pipe, text) -> tuple:
 
 
 def compare(text: str):
-    results = {}
+    flat = []
+    labels = []
     for name, pipe in sentiment_pipelines.items():
         result, elapsed = predict(pipe, text)
-        results[name] = {
-            "label": result[0]["label"],
-            "score": result[0]["score"],
-            "time": elapsed,
-        }
+        label = result[0]["label"]
+        score = result[0]["score"]
+        labels.append(label)
+        flat.extend([label, f"{score:.4f}", f"{elapsed * 1000:.1f} мс"])
 
-    tiny, base = results[sentiment_model_names[0]], results[sentiment_model_names[1]]
-    match = "[+] Совпадают" if tiny["label"] == base["label"] else "[x] Не совпадают"
-
-    return (
-        tiny["label"],
-        f"{tiny['score']:.4f}",
-        f"{tiny['time'] * 1000:.1f} мс",
-        base["label"],
-        f"{base['score']:.4f}",
-        f"{base['time'] * 1000:.1f} мс",
-        match,
-    )
+    match = "[+] Совпадают" if len(set(labels)) == 1 else "[x] Не совпадают"
+    flat.append(match)
+    return flat
 
 
 with gr.Blocks(title="Сравнение sentiment моделей") as demo:
@@ -56,33 +49,26 @@ with gr.Blocks(title="Сравнение sentiment моделей") as demo:
 
     btn = gr.Button("Сравнить", variant="primary")
 
-    with gr.Row():
-        with gr.Column():
-            gr.Markdown("### rubert-tiny2")
-            out_tiny_label = gr.Textbox(label="класс")
-            out_tiny_score = gr.Textbox(label="score")
-            out_tiny_time = gr.Textbox(label="время ответа")
+    model_outputs = []
 
-        with gr.Column():
-            gr.Markdown("### rubert-base-cased")
-            out_base_label = gr.Textbox(label="класс")
-            out_base_score = gr.Textbox(label="score")
-            out_base_time = gr.Textbox(label="время ответа")
+    for i in range(0, len(sentiment_model_names), COLS_PER_ROW):
+        with gr.Row():
+            for model_name in sentiment_model_names[i : i + COLS_PER_ROW]:
+                with gr.Column():
+                    gr.Markdown(f"### {model_name}")
+                    out_label = gr.Textbox(label="класс")
+                    out_score = gr.Textbox(label="score")
+                    out_time = gr.Textbox(label="время ответа")
+                    model_outputs.append((out_label, out_score, out_time))
 
     out_match = gr.Textbox(label="Предсказания")
+
+    flat_outputs = [comp for trio in model_outputs for comp in trio] + [out_match]
 
     btn.click(
         fn=compare,
         inputs=text_input,
-        outputs=[
-            out_tiny_label,
-            out_tiny_score,
-            out_tiny_time,
-            out_base_label,
-            out_base_score,
-            out_base_time,
-            out_match,
-        ],
+        outputs=flat_outputs,
     )
 
 if __name__ == "__main__":
